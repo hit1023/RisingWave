@@ -268,33 +268,15 @@ DuckDB はローカル検証に最適で、将来の **Snowflake 連携と同じ
                               └─(将来) Snowflake が取り込む（本番）
 ```
 
-### やり方（このリポジトリでの実装）
-1. RisingWave コンテナと DuckDB コンテナで **同じホストフォルダ**を共有する
-   - RisingWave: `docker-compose.yaml` に `~/docker/shared/parquet:/out`
-   - DuckDB: `duckdb-docker/docker-compose.yml` に `~/docker/shared/parquet:/parquet:ro`
-   - 変更後は両コンテナを `docker compose up -d` で作り直す
-2. RisingWave 側で Parquet Sink 作成：`./rw.sh < sql/60_parquet_sink.sql`
-3. DuckDB 側で読む：`sql/70_duckdb_read.sql`（`docker exec -it duckdb duckdb` か UI http://localhost:4213 ）
+> 📖 **手順は1ステップずつ [docs/parquet-to-duckdb.md](docs/parquet-to-duckdb.md) に詳しく書いています。**
+> 共有フォルダの用意 → 両コンテナへのマウント → Parquet Sink 作成 → DuckDB で読む → append-only の扱い → Snowflake への発展、まで。
 
-### ★重要：append-only（追記のみ）の注意
-ファイル Sink は **上書きしません**。元データを UPDATE すると新しい行が追記され、DELETE は反映されません。
-- 「変更ログ／イベントの蓄積」には最適
-- 「最新状態」が欲しいときは、**読む側で重複排除**（`sql/70_duckdb_read.sql` の例2）するか、**取り込み先で MERGE**（Snowflake の得意技）する
-
-### ★書き方のハマりどころ（ファイル Sink 特有）
-- パラメータ名は `path` ではなく **`fs.path`**
-- `force_append_only` は WITH ではなく **`ENCODE PARQUET(...)` 側**に書く
-- retract stream（更新・削除がある MV）を append-only で出すには `force_append_only='true'` が必須
-
-### 将来の Snowflake 直結
-RisingWave には **ネイティブの `snowflake` Sink** があり、内部で S3 に Parquet をステージして Snowflake へロードします。
-今のローカル Parquet 方式はその予行演習。移行時は Sink の `connector` を `snowflake` に変え、S3・認証情報を足すだけ（雛形は `sql/60_parquet_sink.sql` 末尾のコメント参照）。
-
-### 0バイトファイルについて
-RisingWave は空コミット時に 0 バイトの Parquet を作ることがあり、そのままだと DuckDB の読み込みが失敗します。掃除：
-```bash
-find ~/docker/shared/parquet -name '*.parquet' -size 0 -delete
-```
+要点だけ：
+- RisingWave(`/out`) と DuckDB(`/parquet`) で **同じホストフォルダ `~/docker/shared/parquet`** を共有する
+- Sink は `./rw.sh < sql/60_parquet_sink.sql`、DuckDB 読みは `sql/70_duckdb_read.sql`
+- **append-only（追記のみ）**：UPDATE は新しい行の追記、DELETE は反映されない → 最新状態が要るなら重複排除 or 取り込み先で MERGE
+- 書き方の癖：パラメータは `fs.path`（`path` ではない）／ `force_append_only='true'` は `ENCODE PARQUET(...)` 側
+- 空コミット時の 0 バイト Parquet は掃除する：`find ~/docker/shared/parquet -name '*.parquet' -size 0 -delete`
 
 ---
 
