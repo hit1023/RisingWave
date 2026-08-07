@@ -10,7 +10,7 @@ CREATE SOURCE mysql_src WITH (
   port      = '3306',
   username  = 'rwcdc',
   password  = 'rwcdcpass',
-  'database.name' = 'appdb',
+  database.name = 'appdb',
   server.id = '5001'                    -- MySQL の server_id(=1) と重複しない任意の値
 );
 
@@ -22,7 +22,7 @@ CREATE TABLE users (
   id         INT,
   name       VARCHAR,
   email      VARCHAR,
-  updated_at TIMESTAMP,
+  updated_at TIMESTAMPTZ,                -- MySQL の timestamp は RisingWave では TIMESTAMPTZ に対応
   PRIMARY KEY (id)
 ) FROM mysql_src TABLE 'appdb.users';
 
