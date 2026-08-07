@@ -92,19 +92,36 @@ INSERT/UPDATE/DELETE で追従します。
 ## 3. ゼロから作る手順
 
 「何もない状態から自分で作る」前提で、1つずつやります。
-接続には同梱スクリプト `./rw.sh`（RisingWave用）と `./my.sh`（MySQL用）を使います。
 
-### 手順0：前提の確認
+### 🚦 作業する場所の見分け方（重要）
 
-- ローカル MySQL が `~/docker/mysql` で起動していること（コンテナ名 `mysql`、ポート 3306）
-- CDC には MySQL 側で **binlog が ROW 形式**で有効になっている必要があります。確認：
+各手順の見出しに、**どこで作業するか**を必ず明記しています。使うコマンドも1対1で対応します。
+
+| バッジ | 作業する場所 | 使うコマンド | SQLの方言 |
+|---|---|---|---|
+| 🟦 **【MySQL側】** | MySQL に対して実行 | `./my.sh ...` | MySQL |
+| 🟩 **【RisingWave側】** | RisingWave に対して実行 | `./rw.sh ...` | PostgreSQL |
+| ⬜ **【ホスト側】** | Mac のターミナルで実行 | `docker ...` など | — |
+
+> 迷ったら合言葉：**`./my.sh` を使う手順＝MySQL側**、**`./rw.sh` を使う手順＝RisingWave側**。
+> `CREATE SOURCE / TABLE(...FROM...) / MATERIALIZED VIEW / SINK` は必ず 🟩 RisingWave側。
+> `CREATE USER / GRANT` と、同期したい元テーブル・書き戻し先テーブルの作成は 🟦 MySQL側。
+
+---
+
+### 手順0 ⬜🟦【ホスト側 → MySQL側】前提の確認
+
+- ⬜【ホスト側】ローカル MySQL が `~/docker/mysql` で起動していること（コンテナ名 `mysql`、ポート 3306）
+- 🟦【MySQL側】CDC には MySQL 側で **binlog が ROW 形式**で有効になっている必要があります。確認：
   ```bash
   ./my.sh "SELECT @@log_bin, @@binlog_format, @@binlog_row_image, @@server_id;"
   ```
   期待値：`1 / ROW / FULL / (0以外の数字)`。
   （このプロジェクトの MySQL は最初から条件を満たしているので変更不要でした。もし `binlog_format` が `ROW` でなければ、MySQL の設定で `binlog_format=ROW` にして再起動が必要です。）
 
-### 手順1：RisingWave を起動する
+### 手順1 ⬜【ホスト側】RisingWave を起動する
+
+Mac のターミナルで docker を操作します。
 
 ```bash
 cd ~/docker/RisingWave
@@ -112,12 +129,14 @@ docker compose up -d          # 起動（初回はイメージ取得で数分）
 docker compose ps             # healthy になっていればOK
 ```
 
-起動確認：
+🟩【RisingWave側】起動確認：
 ```bash
 ./rw.sh "SELECT version();"   # RisingWave... と返ればOK
 ```
 
-### 手順2：MySQL 側の準備（CDCユーザ + 元テーブル）
+### 手順2 🟦【MySQL側】CDCユーザ + 元テーブルを作る
+
+> ここは全部 MySQL 側の作業です（`./my.sh` を使います）。
 
 **(2-1) CDC 用ユーザを作る。** RisingWave が binlog を読むための、レプリケーション権限を持つユーザです。
 
@@ -143,9 +162,12 @@ FLUSH PRIVILEGES;
 これで `users`（元データ）と `users_enriched`（書き戻し先）ができ、初期データが入ります。
 > ポイント：**書き戻し先テーブルは、あとで作る MV の出力列に合わせて、先に用意しておく**必要があります。
 
-### 手順3：Source を作る（入口 ＝ MySQLへのCDC接続）
+### 手順3 🟩【RisingWave側】Source を作る（入口 ＝ MySQLへのCDC接続）
 
-ここから RisingWave 側（`./rw.sh` で接続）。まず接続設定を1つ作ります。
+> ここから手順6まではすべて RisingWave 側の作業です（`./rw.sh` で接続）。
+> `./rw.sh` で対話シェルに入って貼り付けてもOK、`./rw.sh "..."` で1発実行でもOK。
+
+まず接続設定を1つ作ります。
 
 ```sql
 CREATE SOURCE mysql_src WITH (
@@ -161,7 +183,7 @@ CREATE SOURCE mysql_src WITH (
 - `host.docker.internal` … 「コンテナの中からホスト（＝あなたのMac）を指す」特別な名前。ホストで公開中の MySQL:3306 に届きます。
 - `server.id` … MySQL のレプリカは全員バラバラのIDが必要。MySQL 本体が `1` なので、被らない適当な数字にします。
 
-### 手順4：Table を作る（どのテーブルを購読するか）
+### 手順4 🟩【RisingWave側】Table を作る（どのテーブルを購読するか）
 
 Source は「接続」なので、その中の `users` テーブルを購読します。
 
@@ -183,7 +205,7 @@ CREATE TABLE users (
 SELECT * FROM users;   -- MySQLの中身が見えればOK
 ```
 
-### 手順5：MV を作る（加工の本体）
+### 手順5 🟩【RisingWave側】MV を作る（加工の本体）
 
 取り込んだ `users` を加工します。例として `name` を大文字化：
 
@@ -204,9 +226,10 @@ FROM users;
 SELECT * FROM users_enriched;
 ```
 
-### 手順6：Sink を作る（出口 ＝ MySQLへ書き戻し）
+### 手順6 🟩【RisingWave側】Sink を作る（出口 ＝ MySQLへ書き戻し）
 
 MV の結果を、MySQL の `users_enriched` テーブルへ書き戻します。
+（書き戻し **先** は MySQL ですが、この Sink を**定義するのは RisingWave 側**です。書き戻し先テーブル自体は手順2-2で 🟦MySQL側 に作成済み。）
 
 ```sql
 CREATE SINK users_sink
@@ -223,38 +246,40 @@ WITH (
   （追記専用でよければ `type = 'append-only'` もあります）
 - `primary_key` … 書き戻し先テーブルの主キーに合わせます。
 
-> 手順3〜6は `sql/10_source_and_sink.sql` にまとまっているので、実際は次の一発でもOK：
+> 🟩【RisingWave側】手順3〜6は `sql/10_source_and_sink.sql` にまとまっているので、実際は次の一発でもOK：
 > ```bash
 > ./rw.sh < sql/10_source_and_sink.sql
 > ```
 
-### 手順7：動作確認（ここが感動ポイント）
+### 手順7 🟦→🟩【MySQL側で変更 → RisingWave側で確認】動作確認（ここが感動ポイント）
 
-MySQL 側を変更してみます（別ターミナル、または `./my.sh`）：
+**🟦【MySQL側】** 元データを変更してみます：
 ```bash
 ./my.sh "UPDATE users SET name='alice_smith' WHERE id=1;"
 ```
-数秒待って、書き戻し先を見ると **勝手に更新されています**：
+数秒待って、両側を見ると **勝手に更新されています**：
 ```bash
-./my.sh "SELECT * FROM users_enriched;"       # MySQL側の最終結果
-./rw.sh "SELECT * FROM users_enriched;"        # RisingWave側のMV
+./my.sh "SELECT * FROM users_enriched;"    # 🟦 MySQL側の書き戻し先（最終結果）
+./rw.sh "SELECT * FROM users_enriched;"    # 🟩 RisingWave側のMV（処理の中身）
 ```
 
-あなたは同期のための操作を一切していません。MySQL を1行変えただけ。これが CDC 同期です。
+あなたは同期のための操作を一切していません。🟦MySQL側 を1行変えただけ。これが CDC 同期です。
 
 ---
 
 ## 4. 応用パターン（このリポジトリに入っている実例）
 
 ### JOIN：2テーブルを結合してリアルタイムなレポートを作る
-`sql/30_orders_mysql.sql`（MySQL）＋ `sql/40_orders_join.sql`（RisingWave）。
-`orders` を追加購読し、`users` と JOIN。**どちらの元テーブルが変わってもレポートが追従**します。
+1. 🟦【MySQL側】`./my.sh < sql/30_orders_mysql.sql` … `orders`＋書き戻し先を作る
+2. 🟩【RisingWave側】`./rw.sh < sql/40_orders_join.sql` … `orders`を購読し `users` と JOIN → Sink
+
+**どちらの元テーブルが変わってもレポートが追従**します。
 ポイント：**Source（`mysql_src`）は使い回し**、テーブルだけ追加します。
 
 ### 集計：GROUP BY でリアルタイム集計
-`sql/50_user_order_summary.sql`（RisingWave）。
+- 🟩【RisingWave側】`./rw.sh < sql/50_user_order_summary.sql`
 「ユーザーごとの注文件数・合計金額」を常に最新に保つ MV。
-MySQL に注文を1件足すだけで、該当ユーザーの合計が自動で増えます。
+🟦MySQL側 に注文を1件足すだけで、該当ユーザーの合計が自動で増えます。
 
 ---
 
@@ -305,12 +330,15 @@ docker compose down       # 停止（./data は残る＝定義もデータも保
 
 ### 接続（便利スクリプト）
 ```bash
+# 🟩 RisingWave側の作業はこれ
 ./rw.sh                 # RisingWaveの対話SQLシェル（\q で抜ける）
 ./rw.sh "SELECT 1;"     # 1発だけ実行
 ./rw.sh < sql/xx.sql    # ファイルを流し込む
 
+# 🟦 MySQL側の作業はこれ
 ./my.sh                 # MySQL(appdb)の対話SQLシェル（exit で抜ける）
 ./my.sh "SELECT 1;"     # 1発だけ実行
+./my.sh < sql/xx.sql    # ファイルを流し込む
 ```
 
 ### psql の便利コマンド（`./rw.sh` の中で）
@@ -343,18 +371,21 @@ DROP SOURCE IF EXISTS mysql_src;
 
 ## 7. ファイル一覧
 
-| ファイル | 流す先 | 内容 |
-|---|---|---|
-| `docker-compose.yaml` | — | RisingWave 本体（single_node）|
-| `rw.sh` / `my.sh` | — | RisingWave / MySQL への接続スクリプト |
-| `sql/00_mysql_grant.sql` | MySQL | CDC 用ユーザ `rwcdc` 作成 |
-| `sql/20_demo_mysql.sql` | MySQL | `users` テーブル + 初期データ + 書き戻し先 |
-| `sql/10_source_and_sink.sql` | RisingWave | Source / `users`購読 / MV / Sink（基本形）|
-| `sql/30_orders_mysql.sql` | MySQL | `orders` テーブル + 書き戻し先 |
-| `sql/40_orders_join.sql` | RisingWave | `orders`購読 + `users`とJOIN + Sink |
-| `sql/50_user_order_summary.sql` | RisingWave | ユーザー別 注文集計 MV |
-| `sql/60_parquet_sink.sql` | RisingWave | MV を Parquet ファイルへ書き出す Sink |
-| `sql/70_duckdb_read.sql` | DuckDB | 書き出した Parquet を DuckDB から読む |
+| ファイル | どこで流す | 実行コマンド | 内容 |
+|---|---|---|---|
+| `docker-compose.yaml` | ⬜ ホスト | `docker compose up -d` | RisingWave 本体（single_node）|
+| `rw.sh` / `my.sh` | ⬜ ホスト | — | RisingWave / MySQL への接続スクリプト |
+| `sql/00_mysql_grant.sql` | 🟦 MySQL | `./my.sh < ...` | CDC 用ユーザ `rwcdc` 作成 |
+| `sql/20_demo_mysql.sql` | 🟦 MySQL | `./my.sh < ...` | `users` テーブル + 初期データ + 書き戻し先 |
+| `sql/30_orders_mysql.sql` | 🟦 MySQL | `./my.sh < ...` | `orders` テーブル + 書き戻し先 |
+| `sql/10_source_and_sink.sql` | 🟩 RisingWave | `./rw.sh < ...` | Source / `users`購読 / MV / Sink（基本形）|
+| `sql/40_orders_join.sql` | 🟩 RisingWave | `./rw.sh < ...` | `orders`購読 + `users`とJOIN + Sink |
+| `sql/50_user_order_summary.sql` | 🟩 RisingWave | `./rw.sh < ...` | ユーザー別 注文集計 MV |
+| `sql/60_parquet_sink.sql` | 🟩 RisingWave | `./rw.sh < ...` | MV を Parquet ファイルへ書き出す Sink |
+| `sql/70_duckdb_read.sql` | 🟨 DuckDB | `docker exec -it duckdb duckdb` | 書き出した Parquet を DuckDB から読む |
+
+> 🟦 MySQL側 = `./my.sh` ／ 🟩 RisingWave側 = `./rw.sh` ／ ⬜ ホスト = Mac のターミナル ／ 🟨 DuckDB側 = DuckDB CLI/UI。
+> ファイル名の番号順ではなく、**上の「どこで流す」でグルーピングして**見ると分かりやすいです。
 
 ---
 
