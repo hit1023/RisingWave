@@ -30,10 +30,7 @@
 
 この「Source → MV → Sink」の 3 つを SQL で定義するだけ、というのがポイントです。
 
-> 🛠 **SQLを手で書くのが不安なら → [tools/rw-ddl-builder.html](tools/rw-ddl-builder.html)**
-> ブラウザで開いてフォームを埋めるだけで、CDC表・MV・Sink のSQLを生成します（ローカル完結・データ送信なし）。
-> ソースは MySQL / PostgreSQL、Sink は MySQL / PostgreSQL / ファイル(Parquet・JSON) を切り替え可能。
-> 開き方：`open tools/rw-ddl-builder.html`
+> 🛠 SQLを手で書くのが不安なら、フォームから生成できる Web ツールが別リポジトリにあります → [bp-hit/rw-tool](https://github.com/bp-hit/rw-tool)
 
 ---
 
@@ -380,7 +377,6 @@ DROP SOURCE IF EXISTS mysql_src;
 |---|---|---|---|
 | `docker-compose.yaml` | ⬜ ホスト | `docker compose up -d` | RisingWave 本体（single_node）|
 | `rw.sh` / `my.sh` | ⬜ ホスト | — | RisingWave / MySQL への接続スクリプト |
-| `tools/rw-ddl-builder.html` | ⬜ ブラウザ | `open tools/...` | CDC表/MV/Sink のSQLを生成するWebツール |
 | `sql/00_mysql_grant.sql` | 🟦 MySQL | `./my.sh < ...` | CDC 用ユーザ `rwcdc` 作成 |
 | `sql/20_demo_mysql.sql` | 🟦 MySQL | `./my.sh < ...` | `users` テーブル + 初期データ + 書き戻し先 |
 | `sql/30_orders_mysql.sql` | 🟦 MySQL | `./my.sh < ...` | `orders` テーブル + 書き戻し先 |
