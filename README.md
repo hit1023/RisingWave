@@ -415,6 +415,10 @@ RisingWave はコネクタ方式で幅広く対応。**★=このプロジェク
 | メッセージ・ストリーミング | Kafka / Pulsar / Kinesis / Google Pub/Sub / NATS / MQTT |
 | 検索・KVS・その他 | Elasticsearch / OpenSearch / Redis / Cassandra / MongoDB / DynamoDB |
 
+**入口/出口の向きに注意**（同じ製品でも両対応とは限らない）：
+- **Redis は出口(Sink)専用**。MVの最新結果をKV(キー=primary_key / 値=JSON等)で書き出し、アプリから高速参照する“サービング/キャッシュ層”向け。**Sourceには使えない**。
+- **Kafka / S3 / Iceberg などは入口・出口の両方**に使える。
+
 > ⚠️ 対応コネクタは **RisingWave のバージョンで増減**します（本環境は `3.0.2`）。
 > 実際に使う前に、そのバージョンの公式ドキュメントで対応可否と `WITH (...)` の項目を確認してください。
 > 補足：**Kafka 等のメッセージ基盤は必須ではありません**。本プロジェクトは `mysql-cdc` で直結しており Kafka は未使用です。
