@@ -13,6 +13,8 @@ services:
     volumes:
       # 状態（メタデータ・データ）を ./data に永続化。消すと初期化される
       - ./data:/root/.risingwave
+      # Parquet 書き出し用の共有フォルダ（DuckDB もこの実体を読む）
+      - ~/docker/shared/parquet:/out
     # Mac の Docker Desktop では host.docker.internal でホスト（=公開中の MySQL:3306）へ到達できる
     extra_hosts:
       - "host.docker.internal:host-gateway"

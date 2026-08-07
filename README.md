@@ -258,6 +258,46 @@ MySQL に注文を1件足すだけで、該当ユーザーの合計が自動で�
 
 ---
 
+## 4.5 出力先を DuckDB / Snowflake にする（Parquet 経由）
+
+MySQL 以外へ出したい場合の定番が **「RisingWave が Parquet ファイルを書き出し → 読む側が取り込む」** 方式です。
+DuckDB はローカル検証に最適で、将来の **Snowflake 連携と同じ形**（Parquet をオブジェクトストレージ経由で取り込む）になります。
+
+```
+[MySQL]→[RisingWave]→ Parquet ┬─(今)  DuckDB が読む（ローカル検証）
+                              └─(将来) Snowflake が取り込む（本番）
+```
+
+### やり方（このリポジトリでの実装）
+1. RisingWave コンテナと DuckDB コンテナで **同じホストフォルダ**を共有する
+   - RisingWave: `docker-compose.yaml` に `~/docker/shared/parquet:/out`
+   - DuckDB: `duckdb-docker/docker-compose.yml` に `~/docker/shared/parquet:/parquet:ro`
+   - 変更後は両コンテナを `docker compose up -d` で作り直す
+2. RisingWave 側で Parquet Sink 作成：`./rw.sh < sql/60_parquet_sink.sql`
+3. DuckDB 側で読む：`sql/70_duckdb_read.sql`（`docker exec -it duckdb duckdb` か UI http://localhost:4213 ）
+
+### ★重要：append-only（追記のみ）の注意
+ファイル Sink は **上書きしません**。元データを UPDATE すると新しい行が追記され、DELETE は反映されません。
+- 「変更ログ／イベントの蓄積」には最適
+- 「最新状態」が欲しいときは、**読む側で重複排除**（`sql/70_duckdb_read.sql` の例2）するか、**取り込み先で MERGE**（Snowflake の得意技）する
+
+### ★書き方のハマりどころ（ファイル Sink 特有）
+- パラメータ名は `path` ではなく **`fs.path`**
+- `force_append_only` は WITH ではなく **`ENCODE PARQUET(...)` 側**に書く
+- retract stream（更新・削除がある MV）を append-only で出すには `force_append_only='true'` が必須
+
+### 将来の Snowflake 直結
+RisingWave には **ネイティブの `snowflake` Sink** があり、内部で S3 に Parquet をステージして Snowflake へロードします。
+今のローカル Parquet 方式はその予行演習。移行時は Sink の `connector` を `snowflake` に変え、S3・認証情報を足すだけ（雛形は `sql/60_parquet_sink.sql` 末尾のコメント参照）。
+
+### 0バイトファイルについて
+RisingWave は空コミット時に 0 バイトの Parquet を作ることがあり、そのままだと DuckDB の読み込みが失敗します。掃除：
+```bash
+find ~/docker/shared/parquet -name '*.parquet' -size 0 -delete
+```
+
+---
+
 ## 5. よくあるハマりどころ
 
 | 症状 | 原因・対処 |
@@ -331,6 +371,8 @@ DROP SOURCE IF EXISTS mysql_src;
 | `sql/30_orders_mysql.sql` | MySQL | `orders` テーブル + 書き戻し先 |
 | `sql/40_orders_join.sql` | RisingWave | `orders`購読 + `users`とJOIN + Sink |
 | `sql/50_user_order_summary.sql` | RisingWave | ユーザー別 注文集計 MV |
+| `sql/60_parquet_sink.sql` | RisingWave | MV を Parquet ファイルへ書き出す Sink |
+| `sql/70_duckdb_read.sql` | DuckDB | 書き出した Parquet を DuckDB から読む |
 
 ---
 
