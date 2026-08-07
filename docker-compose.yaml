@@ -1,0 +1,23 @@
+services:
+  risingwave:
+    image: risingwavelabs/risingwave:latest
+    container_name: risingwave
+    restart: unless-stopped
+    # single_node = メタ/計算/ストレージを1プロセスに同梱した開発用モード
+    command: single_node
+    ports:
+      # PostgreSQL 互換の SQL エンドポイント（psql / mysql-client ではなく psql で接続）
+      - "4566:4566"
+      # Web ダッシュボード（http://localhost:5691）
+      - "5691:5691"
+    volumes:
+      # 状態（メタデータ・データ）を ./data に永続化。消すと初期化される
+      - ./data:/root/.risingwave
+    # Mac の Docker Desktop では host.docker.internal でホスト（=公開中の MySQL:3306）へ到達できる
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD", "bash", "-c", "printf '' > /dev/tcp/127.0.0.1/4566"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
