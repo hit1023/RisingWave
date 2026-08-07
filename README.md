@@ -21,15 +21,29 @@ docker compose down       # 停止（data/ は残る）
 docker compose down -v    # ※ data ボリュームごとは使っていないので ./data を手動削除で初期化
 ```
 
-## 接続方法（ホストに psql が無い場合）
-```bash
-# 方法A: libpq を入れる
-brew install libpq && echo 'export PATH="/opt/homebrew/opt/libpq/bin:$PATH"' >> ~/.bash_profile
+## 接続方法（便利スクリプト）
+ホストに psql が無くても、同梱スクリプトで対話シェルに入れる。
 
-# 方法B: Docker の psql を都度使う
-docker run --rm -it --add-host host.docker.internal:host-gateway postgres:16-alpine \
-  psql -h host.docker.internal -p 4566 -d dev -U root
+```bash
+./rw.sh                  # RisingWave の SQL シェル（\q で抜ける）
+./rw.sh "SELECT 1;"      # 1発だけ実行
+./rw.sh < sql/xx.sql     # ファイルをまとめて流す
+
+./my.sh                  # MySQL(appdb) の SQL シェル（exit で抜ける）
+./my.sh "SELECT 1;"      # 1発だけ実行
 ```
+
+psql をホストに常駐させたい場合: `brew install libpq` して PATH を通す。
+
+## SQL ファイル一覧
+| ファイル | 流す先 | 内容 |
+|---|---|---|
+| `sql/00_mysql_grant.sql` | MySQL | CDC 用ユーザ `rwcdc` 作成 |
+| `sql/20_demo_mysql.sql` | MySQL | users テーブル + 初期データ |
+| `sql/10_source_and_sink.sql` | RisingWave | Source / users テーブル / MV / Sink |
+| `sql/30_orders_mysql.sql` | MySQL | orders テーブル + 書き戻し先 |
+| `sql/40_orders_join.sql` | RisingWave | orders 購読 + users と JOIN + Sink |
+| `sql/50_user_order_summary.sql` | RisingWave | ユーザー別 注文集計 MV |
 
 ## セットアップ手順
 1. MySQL 側で CDC ユーザ作成
