@@ -391,6 +391,36 @@ DROP SOURCE IF EXISTS mysql_src;
 
 ---
 
+## 8. 対応コネクタ（データソース / 書き出し先）
+
+RisingWave はコネクタ方式で幅広く対応。**★=このプロジェクトで使用済み / ◎=最終目標(Snowflake)**。
+
+### 📥 データソース（入口: `CREATE SOURCE` / CDC）
+| 種類 | 主な対応 |
+|---|---|
+| DBのCDC | **MySQL ★** / PostgreSQL / MongoDB / SQL Server |
+| メッセージ・ストリーミング | Kafka / Redpanda / Pulsar / Kinesis / Google Pub/Sub / NATS / MQTT |
+| オブジェクトストレージ | S3(互換含む) / GCS / Azure Blob（CSV・JSON・Parquet 等）|
+| データレイク | Apache Iceberg |
+
+取り込みフォーマット：JSON / Avro / Protobuf / CSV / Parquet / Bytes、CDC系(Debezium・Maxwell・Canal)。
+
+### 📤 書き出し先（出口: `CREATE SINK`）
+| 種類 | 主な対応 |
+|---|---|
+| RDB(JDBC/ネイティブ) | **MySQL ★** / **PostgreSQL ★** / SQL Server / TiDB / CockroachDB |
+| 分析DB・DWH | **Snowflake ◎** / BigQuery / ClickHouse / StarRocks / Doris / Redshift |
+| データレイク | Apache Iceberg / Delta Lake |
+| オブジェクトストレージ・ファイル | S3 / GCS / Azure Blob / WebHDFS / **ローカルFS ★**（Parquet・JSON）|
+| メッセージ・ストリーミング | Kafka / Pulsar / Kinesis / Google Pub/Sub / NATS / MQTT |
+| 検索・KVS・その他 | Elasticsearch / OpenSearch / Redis / Cassandra / MongoDB / DynamoDB |
+
+> ⚠️ 対応コネクタは **RisingWave のバージョンで増減**します（本環境は `3.0.2`）。
+> 実際に使う前に、そのバージョンの公式ドキュメントで対応可否と `WITH (...)` の項目を確認してください。
+> 補足：**Kafka 等のメッセージ基盤は必須ではありません**。本プロジェクトは `mysql-cdc` で直結しており Kafka は未使用です。
+
+---
+
 ## 補足：RisingWave が向いている／向いていないケース
 
 - **向いている**：取り込み途中でリアルタイムに **加工・JOIN・集計** したい。複数ソースを1つにまとめたい。
